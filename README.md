@@ -152,12 +152,6 @@ go run .
 
 The backend starts on port `8080` by default.
 
-To use a different port, set the `PORT` environment variable:
-
-```bash
-PORT=9000 go run .
-```
-
 ### 4. Start the frontend
 
 Open another terminal:
