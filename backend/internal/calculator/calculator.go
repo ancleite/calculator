@@ -12,6 +12,9 @@ var (
 	ErrDivisionByZero = errors.New("division by zero")
 	// ErrOverflow is returned when the result is not a finite float64.
 	ErrOverflow = errors.New("result exceeds the float64 range")
+	// ErrUndefinedResult is returned when no real number is a valid result,
+	// such as the square root of a negative number.
+	ErrUndefinedResult = errors.New("result is undefined")
 )
 
 // Add returns a + b.
@@ -44,6 +47,31 @@ const significantDigits = 16
 
 // finalizeResult rejects results that are not finite numbers, turns negative
 // zero into zero and rounds the others to significantDigits.
+// Power returns base raised to the power of exponent.
+func Power(base, exponent float64) (float64, error) {
+	if base == 0 && exponent < 0 { // also true for negative zero
+		return 0, ErrDivisionByZero
+	}
+	if base < 0 && exponent != math.Trunc(exponent) {
+		return 0, ErrUndefinedResult
+	}
+	return finalizeResult(math.Pow(base, exponent))
+}
+
+// PercentOf returns percent% of base. For example, PercentOf(200, 10) is 20.
+func PercentOf(base, percent float64) (float64, error) {
+	// Dividing the percentage first avoids an intermediate overflow.
+	return finalizeResult(base * (percent / 100))
+}
+
+// SquareRoot returns the square root of value.
+func SquareRoot(value float64) (float64, error) {
+	if value < 0 {
+		return 0, ErrUndefinedResult
+	}
+	return finalizeResult(math.Sqrt(value))
+}
+
 func finalizeResult(result float64) (float64, error) {
 	if math.IsInf(result, 0) || math.IsNaN(result) {
 		return 0, ErrOverflow

@@ -6,7 +6,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-type CalculatePayload = { operation: string; a: number; b: number }
+type CalculatePayload = { operation: string; a: number; b?: number }
 
 type MockedAnswer = Response | Error
 
@@ -474,5 +474,294 @@ describe('after an error', () => {
 
     await expectDisplay('0')
     await expectExpression('')
+  })
+})
+
+describe('advanced operation buttons', () => {
+  it('renders the power, square root and percent buttons', () => {
+    render(<App />)
+
+    for (const name of ['Power', 'Square root', 'Percent']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+  })
+})
+
+describe('power', () => {
+  it('asks the backend to raise the first number to the power of the second', async () => {
+    const fetchMock = mockCalculateApi(1024)
+    render(<App />)
+
+    enterNumber('2')
+    pressButton('Power')
+    enterNumber('10')
+    pressButton('Equals')
+
+    await expectDisplay('1024')
+    await expectExpression('2 ^ 10 =')
+    expectCalculateRequest(fetchMock, 0, { operation: 'power', a: 2, b: 10 })
+  })
+
+  it('is evaluated left to right when chained', async () => {
+    const fetchMock = mockCalculateApi(8, 16)
+    render(<App />)
+
+    enterNumber('2')
+    pressButton('Power')
+    enterNumber('3')
+    pressButton('Multiply')
+    await expectDisplay('8')
+    await expectExpression('2 ^ 3 ×')
+    expectCalculateRequest(fetchMock, 0, { operation: 'power', a: 2, b: 3 })
+
+    enterNumber('2')
+    pressButton('Equals')
+
+    await expectDisplay('16')
+    await expectExpression('2 ^ 3 × 2 =')
+    expectCalculateRequest(fetchMock, 1, { operation: 'multiply', a: 8, b: 2 })
+  })
+})
+
+describe('square root', () => {
+  it('replaces the number on the display with its square root, sending only that number', async () => {
+    const fetchMock = mockCalculateApi(4)
+    render(<App />)
+
+    enterNumber('16')
+    pressButton('Square root')
+
+    await expectDisplay('4')
+    await expectExpression('√(16)')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expectCalculateRequest(fetchMock, 0, { operation: 'sqrt', a: 16 })
+  })
+
+  it('applies to the second number and keeps the pending operation', async () => {
+    const fetchMock = mockCalculateApi(4, 13)
+    render(<App />)
+
+    enterNumber('9')
+    pressButton('Add')
+    enterNumber('16')
+    pressButton('Square root')
+    await expectDisplay('4')
+    await expectExpression('9 + √(16)')
+
+    pressButton('Equals')
+
+    await expectDisplay('13')
+    await expectExpression('9 + √(16) =')
+    expectCalculateRequest(fetchMock, 1, { operation: 'add', a: 9, b: 4 })
+  })
+
+  it('applies to the number shown right after an operator', async () => {
+    const fetchMock = mockCalculateApi(3, 12)
+    render(<App />)
+
+    enterNumber('9')
+    pressButton('Add')
+    pressButton('Square root')
+    await expectDisplay('3')
+    await expectExpression('9 + √(9)')
+    expectCalculateRequest(fetchMock, 0, { operation: 'sqrt', a: 9 })
+
+    pressButton('Equals')
+
+    await expectDisplay('12')
+    expectCalculateRequest(fetchMock, 1, { operation: 'add', a: 9, b: 3 })
+  })
+
+  it('completes the pending operation when an operator follows', async () => {
+    const fetchMock = mockCalculateApi(4, 13)
+    render(<App />)
+
+    enterNumber('9')
+    pressButton('Add')
+    enterNumber('16')
+    pressButton('Square root')
+    await expectDisplay('4')
+    pressButton('Multiply')
+
+    await expectDisplay('13')
+    await expectExpression('9 + √(16) ×')
+    expectCalculateRequest(fetchMock, 1, { operation: 'add', a: 9, b: 4 })
+  })
+
+  it('continues from the result when an operator is pressed and nothing is pending', async () => {
+    const fetchMock = mockCalculateApi(4, 5)
+    render(<App />)
+
+    enterNumber('16')
+    pressButton('Square root')
+    await expectDisplay('4')
+    pressButton('Add')
+    await expectExpression('4 +')
+    enterNumber('1')
+    pressButton('Equals')
+
+    await expectDisplay('5')
+    expectCalculateRequest(fetchMock, 1, { operation: 'add', a: 4, b: 1 })
+  })
+
+  it('starts a new number when a digit follows, keeping the pending operation', async () => {
+    const fetchMock = mockCalculateApi(4, 16)
+    render(<App />)
+
+    enterNumber('9')
+    pressButton('Add')
+    enterNumber('16')
+    pressButton('Square root')
+    await expectDisplay('4')
+    enterNumber('7')
+    await expectDisplay('7')
+    await expectExpression('9 +')
+    pressButton('Equals')
+
+    await expectDisplay('16')
+    expectCalculateRequest(fetchMock, 1, { operation: 'add', a: 9, b: 7 })
+  })
+
+  it('can be applied repeatedly', async () => {
+    const fetchMock = mockCalculateApi(4, 2)
+    render(<App />)
+
+    enterNumber('16')
+    pressButton('Square root')
+    await expectDisplay('4')
+    pressButton('Square root')
+
+    await expectDisplay('2')
+    await expectExpression('√(√(16))')
+    expectCalculateRequest(fetchMock, 1, { operation: 'sqrt', a: 4 })
+  })
+
+  it('shows the backend error and lets the user recover', async () => {
+    const fetchMock = mockFetch(resultResponse(-4), errorResponse(422, 'result is undefined'))
+    render(<App />)
+    enterNumber('0')
+    pressButton('Subtract')
+    enterNumber('4')
+    pressButton('Equals')
+    await expectDisplay('-4')
+
+    pressButton('Square root')
+
+    await expectDisplay('result is undefined')
+    await expectExpression('√(-4)')
+    expectCalculateRequest(fetchMock, 1, { operation: 'sqrt', a: -4 })
+    for (const name of ['Square root', 'Percent', 'Power', 'Add', 'Equals']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+    }
+
+    pressButton('Clear')
+
+    await expectDisplay('0')
+    await expectExpression('')
+  })
+})
+
+describe('percent', () => {
+  const afterAddOrSubtract = [
+    { buttonName: 'Add', symbol: '+', operation: 'add', result: 220 },
+    { buttonName: 'Subtract', symbol: '−', operation: 'subtract', result: 180 },
+  ]
+
+  it.each(afterAddOrSubtract)(
+    'after $buttonName, is a percentage of the first number',
+    async ({ buttonName, symbol, operation, result }) => {
+      const fetchMock = mockCalculateApi(20, result)
+      render(<App />)
+
+      enterNumber('200')
+      pressButton(buttonName)
+      enterNumber('10')
+      pressButton('Percent')
+
+      await expectDisplay('20')
+      await expectExpression(`200 ${symbol} 20`)
+      expectCalculateRequest(fetchMock, 0, { operation: 'percent', a: 200, b: 10 })
+
+      pressButton('Equals')
+
+      await expectDisplay(String(result))
+      await expectExpression(`200 ${symbol} 20 =`)
+      expectCalculateRequest(fetchMock, 1, { operation, a: 200, b: 20 })
+    },
+  )
+
+  const afterOtherOperators = [
+    { buttonName: 'Multiply', symbol: '×', operation: 'multiply', first: '50', percent: '10', percentResult: 0.1, result: 5 },
+    { buttonName: 'Divide', symbol: '÷', operation: 'divide', first: '50', percent: '10', percentResult: 0.1, result: 500 },
+    { buttonName: 'Power', symbol: '^', operation: 'power', first: '2', percent: '50', percentResult: 0.5, result: 1.414213562373095 },
+  ]
+
+  it.each(afterOtherOperators)(
+    'after $buttonName, is the number divided by 100',
+    async ({ buttonName, symbol, operation, first, percent, percentResult, result }) => {
+      const fetchMock = mockCalculateApi(percentResult, result)
+      render(<App />)
+
+      enterNumber(first)
+      pressButton(buttonName)
+      enterNumber(percent)
+      pressButton('Percent')
+
+      await expectDisplay(String(percentResult))
+      await expectExpression(`${first} ${symbol} ${percentResult}`)
+      expectCalculateRequest(fetchMock, 0, { operation: 'percent', a: 1, b: Number(percent) })
+
+      pressButton('Equals')
+
+      await expectDisplay(String(result))
+      await expectExpression(`${first} ${symbol} ${percentResult} =`)
+      expectCalculateRequest(fetchMock, 1, { operation, a: Number(first), b: percentResult })
+    },
+  )
+
+  it('is a percentage of zero when no operation is pending', async () => {
+    const fetchMock = mockCalculateApi(0)
+    render(<App />)
+
+    enterNumber('5')
+    pressButton('Percent')
+
+    await expectDisplay('0')
+    await expectExpression('0')
+    expectCalculateRequest(fetchMock, 0, { operation: 'percent', a: 0, b: 5 })
+  })
+
+  it('completes the pending operation when an operator follows', async () => {
+    const fetchMock = mockCalculateApi(20, 220)
+    render(<App />)
+
+    enterNumber('200')
+    pressButton('Add')
+    enterNumber('10')
+    pressButton('Percent')
+    await expectDisplay('20')
+    pressButton('Multiply')
+
+    await expectDisplay('220')
+    await expectExpression('200 + 20 ×')
+    expectCalculateRequest(fetchMock, 1, { operation: 'add', a: 200, b: 20 })
+  })
+
+  it('starts a new number when a digit follows, keeping the pending operation', async () => {
+    const fetchMock = mockCalculateApi(20, 205)
+    render(<App />)
+
+    enterNumber('200')
+    pressButton('Add')
+    enterNumber('10')
+    pressButton('Percent')
+    await expectDisplay('20')
+    enterNumber('5')
+    await expectDisplay('5')
+    await expectExpression('200 +')
+    pressButton('Equals')
+
+    await expectDisplay('205')
+    expectCalculateRequest(fetchMock, 1, { operation: 'add', a: 200, b: 5 })
   })
 })

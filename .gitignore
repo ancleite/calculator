@@ -1,1 +1,5 @@
 .DS_Store
+
+# Generated coverage reports
+backend/coverage.out
+backend/coverage.html

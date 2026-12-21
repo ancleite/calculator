@@ -1,0 +1,500 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>api: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">sezzle/backend/internal/api/handler.go (98.0%)</option>
+				
+				<option value="file1">sezzle/backend/internal/calculator/calculator.go (100.0%)</option>
+				
+				<option value="file2">sezzle/backend/internal/server/server.go (94.4%)</option>
+				
+				<option value="file3">sezzle/backend/main.go (100.0%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">// Package api exposes the calculator over HTTP.
+package api
+
+import (
+        "encoding/json"
+        "errors"
+        "io"
+        "net/http"
+
+        "sezzle/backend/internal/calculator"
+)
+
+const (
+        msgBodyNotJSONObject      = "request body must be a valid JSON object"
+        msgMissingRequiredFields  = "operation, a and b are required"
+        msgMissingOperand         = "operation and a are required"
+        msgOperationNotString     = "operation must be a string"
+        msgOperandNotFiniteNumber = "a and b must be finite numbers"
+        msgUnknownOperation       = "operation must be one of: add, subtract, multiply, divide, power, percent, sqrt"
+        msgDivisionByZero         = "division by zero"
+        msgUndefinedResult        = "result is undefined"
+        msgResultOutOfRange       = "result is out of range"
+        msgMethodNotAllowed       = "method not allowed"
+        msgInternalError          = "internal server error"
+)
+
+type binaryOperation func(a, b float64) (float64, error)
+
+// unaryOperation works on a single number, so requests for it need no b.
+type unaryOperation func(a float64) (float64, error)
+
+var binaryOperationsByName = map[string]binaryOperation{
+        "add":      calculator.Add,
+        "subtract": calculator.Subtract,
+        "multiply": calculator.Multiply,
+        "divide":   calculator.Divide,
+        "power":    calculator.Power,
+        "percent":  calculator.PercentOf,
+}
+
+var unaryOperationsByName = map[string]unaryOperation{
+        "sqrt": calculator.SquareRoot,
+}
+
+// calculateRequest uses pointers so that a missing or null field (nil)
+// can be told apart from a valid zero value.
+type calculateRequest struct {
+        Operation *string  `json:"operation"`
+        A         *float64 `json:"a"`
+        B         *float64 `json:"b"`
+}
+
+type calculateResponse struct {
+        Result float64 `json:"result"`
+}
+
+type errorResponse struct {
+        Error string `json:"error"`
+}
+
+// CalculateEndpointHandler returns the HTTP handler for the calculate
+// endpoint: it serves POST /api/calculate and answers other methods with 405.
+func CalculateEndpointHandler() http.Handler <span class="cov8" title="1">{
+        mux := http.NewServeMux()
+        mux.HandleFunc("/api/calculate", handleCalculate)
+        return mux
+}</span>
+
+func handleCalculate(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        if r.Method != http.MethodPost </span><span class="cov8" title="1">{
+                w.Header().Set("Allow", http.MethodPost)
+                writeError(w, http.StatusMethodNotAllowed, msgMethodNotAllowed)
+                return
+        }</span>
+
+        <span class="cov8" title="1">request, invalidReason := parseCalculateRequest(r.Body)
+        if invalidReason != "" </span><span class="cov8" title="1">{
+                writeError(w, http.StatusBadRequest, invalidReason)
+                return
+        }</span>
+
+        <span class="cov8" title="1">calculation, invalidReason := selectCalculation(request)
+        if invalidReason != "" </span><span class="cov8" title="1">{
+                writeError(w, http.StatusBadRequest, invalidReason)
+                return
+        }</span>
+
+        <span class="cov8" title="1">result, err := calculation()
+        if err != nil </span><span class="cov8" title="1">{
+                writeCalculationError(w, err)
+                return
+        }</span>
+        <span class="cov8" title="1">writeJSON(w, http.StatusOK, calculateResponse{Result: result})</span>
+}
+
+// selectCalculation checks that the operation is supported and that its
+// operands are present, and returns the calculator call to perform. Otherwise
+// it returns a client-facing message describing why the request is invalid.
+func selectCalculation(request calculateRequest) (calculation func() (float64, error), invalidReason string) <span class="cov8" title="1">{
+        if request.Operation == nil </span><span class="cov8" title="1">{
+                return nil, msgMissingRequiredFields
+        }</span>
+
+        <span class="cov8" title="1">if operate, known := unaryOperationsByName[*request.Operation]; known </span><span class="cov8" title="1">{
+                if request.A == nil </span><span class="cov8" title="1">{
+                        return nil, msgMissingOperand
+                }</span>
+                <span class="cov8" title="1">return func() (float64, error) </span><span class="cov8" title="1">{ return operate(*request.A) }</span>, ""
+        }
+
+        <span class="cov8" title="1">if operate, known := binaryOperationsByName[*request.Operation]; known </span><span class="cov8" title="1">{
+                if request.A == nil || request.B == nil </span><span class="cov8" title="1">{
+                        return nil, msgMissingRequiredFields
+                }</span>
+                <span class="cov8" title="1">return func() (float64, error) </span><span class="cov8" title="1">{ return operate(*request.A, *request.B) }</span>, ""
+        }
+
+        <span class="cov8" title="1">return nil, msgUnknownOperation</span>
+}
+
+// parseCalculateRequest parses the request body. It returns a client-facing
+// message describing why the body cannot be read, or an empty string if it can.
+func parseCalculateRequest(body io.Reader) (request calculateRequest, invalidReason string) <span class="cov8" title="1">{
+        data, err := io.ReadAll(body)
+        if err == nil </span><span class="cov8" title="1">{
+                // Unmarshal, unlike Decoder, also rejects data after the JSON value.
+                err = json.Unmarshal(data, &amp;request)
+        }</span>
+
+        <span class="cov8" title="1">var typeErr *json.UnmarshalTypeError
+        switch </span>{
+        case errors.As(err, &amp;typeErr) &amp;&amp; typeErr.Field == "operation":<span class="cov8" title="1">
+                return request, msgOperationNotString</span>
+        case errors.As(err, &amp;typeErr) &amp;&amp; (typeErr.Field == "a" || typeErr.Field == "b"):<span class="cov8" title="1">
+                // Also covers numbers outside the float64 range, such as 1e400.
+                return request, msgOperandNotFiniteNumber</span>
+        case err != nil:<span class="cov8" title="1">
+                return request, msgBodyNotJSONObject</span>
+        }
+        <span class="cov8" title="1">return request, ""</span>
+}
+
+func writeCalculationError(w http.ResponseWriter, err error) <span class="cov8" title="1">{
+        switch </span>{
+        case errors.Is(err, calculator.ErrDivisionByZero):<span class="cov8" title="1">
+                writeError(w, http.StatusUnprocessableEntity, msgDivisionByZero)</span>
+        case errors.Is(err, calculator.ErrUndefinedResult):<span class="cov8" title="1">
+                writeError(w, http.StatusUnprocessableEntity, msgUndefinedResult)</span>
+        case errors.Is(err, calculator.ErrOverflow):<span class="cov8" title="1">
+                writeError(w, http.StatusUnprocessableEntity, msgResultOutOfRange)</span>
+        default:<span class="cov0" title="0">
+                writeError(w, http.StatusInternalServerError, msgInternalError)</span>
+        }
+}
+
+func writeError(w http.ResponseWriter, status int, message string) <span class="cov8" title="1">{
+        writeJSON(w, status, errorResponse{Error: message})
+}</span>
+
+func writeJSON(w http.ResponseWriter, status int, body any) <span class="cov8" title="1">{
+        w.Header().Set("Content-Type", "application/json")
+        w.WriteHeader(status)
+        // The status is already sent, so a failed write cannot be reported.
+        _ = json.NewEncoder(w).Encode(body)
+}</span>
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">// Package calculator implements basic arithmetic on float64 values.
+package calculator
+
+import (
+        "errors"
+        "math"
+        "strconv"
+)
+
+var (
+        // ErrDivisionByZero is returned when the divisor is zero or negative zero.
+        ErrDivisionByZero = errors.New("division by zero")
+        // ErrOverflow is returned when the result is not a finite float64.
+        ErrOverflow = errors.New("result exceeds the float64 range")
+        // ErrUndefinedResult is returned when no real number is a valid result,
+        // such as the square root of a negative number.
+        ErrUndefinedResult = errors.New("result is undefined")
+)
+
+// Add returns a + b.
+func Add(a, b float64) (float64, error) <span class="cov8" title="1">{
+        return finalizeResult(a + b)
+}</span>
+
+// Subtract returns a - b.
+func Subtract(a, b float64) (float64, error) <span class="cov8" title="1">{
+        return finalizeResult(a - b)
+}</span>
+
+// Multiply returns a * b.
+func Multiply(a, b float64) (float64, error) <span class="cov8" title="1">{
+        return finalizeResult(a * b)
+}</span>
+
+// Divide returns a / b.
+func Divide(a, b float64) (float64, error) <span class="cov8" title="1">{
+        if b == 0 </span><span class="cov8" title="1">{ // also true for negative zero
+                return 0, ErrDivisionByZero
+        }</span>
+        <span class="cov8" title="1">return finalizeResult(a / b)</span>
+}
+
+// significantDigits is the precision of every result. It is enough to remove
+// floating-point noise, such as 0.1 + 0.2 = 0.30000000000000004, while keeping
+// all the digits a result can reliably have.
+const significantDigits = 16
+
+// finalizeResult rejects results that are not finite numbers, turns negative
+// zero into zero and rounds the others to significantDigits.
+// Power returns base raised to the power of exponent.
+func Power(base, exponent float64) (float64, error) <span class="cov8" title="1">{
+        if base == 0 &amp;&amp; exponent &lt; 0 </span><span class="cov8" title="1">{ // also true for negative zero
+                return 0, ErrDivisionByZero
+        }</span>
+        <span class="cov8" title="1">if base &lt; 0 &amp;&amp; exponent != math.Trunc(exponent) </span><span class="cov8" title="1">{
+                return 0, ErrUndefinedResult
+        }</span>
+        <span class="cov8" title="1">return finalizeResult(math.Pow(base, exponent))</span>
+}
+
+// PercentOf returns percent% of base. For example, PercentOf(200, 10) is 20.
+func PercentOf(base, percent float64) (float64, error) <span class="cov8" title="1">{
+        // Dividing the percentage first avoids an intermediate overflow.
+        return finalizeResult(base * (percent / 100))
+}</span>
+
+// SquareRoot returns the square root of value.
+func SquareRoot(value float64) (float64, error) <span class="cov8" title="1">{
+        if value &lt; 0 </span><span class="cov8" title="1">{
+                return 0, ErrUndefinedResult
+        }</span>
+        <span class="cov8" title="1">return finalizeResult(math.Sqrt(value))</span>
+}
+
+func finalizeResult(result float64) (float64, error) <span class="cov8" title="1">{
+        if math.IsInf(result, 0) || math.IsNaN(result) </span><span class="cov8" title="1">{
+                return 0, ErrOverflow
+        }</span>
+        <span class="cov8" title="1">if result == 0 </span><span class="cov8" title="1">{ // also true for negative zero, which would be written as -0
+                return 0, nil
+        }</span>
+        <span class="cov8" title="1">return roundToSignificantDigits(result), nil</span>
+}
+
+func roundToSignificantDigits(value float64) float64 <span class="cov8" title="1">{
+        rounded, err := strconv.ParseFloat(strconv.FormatFloat(value, 'g', significantDigits, 64), 64)
+        if err != nil </span><span class="cov8" title="1">{
+                // The rounded value is outside the float64 range, which happens only
+                // next to math.MaxFloat64. The exact value is still a valid result.
+                return value
+        }</span>
+        <span class="cov8" title="1">return rounded</span>
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">// Package server configures and runs the calculator HTTP server.
+package server
+
+import (
+        "context"
+        "errors"
+        "fmt"
+        "net"
+        "net/http"
+        "os"
+        "time"
+
+        "sezzle/backend/internal/api"
+)
+
+const (
+        portEnvironmentVariable = "PORT"
+        defaultPort             = "8080"
+
+        readHeaderTimeout = 5 * time.Second
+        readTimeout       = 10 * time.Second
+        writeTimeout      = 10 * time.Second
+        idleTimeout       = 60 * time.Second
+)
+
+// ListenAddressFromEnvironment returns the address to listen on, built from
+// the PORT environment variable. It uses port 8080 when PORT is unset or empty.
+func ListenAddressFromEnvironment() string <span class="cov8" title="1">{
+        port := os.Getenv(portEnvironmentVariable)
+        if port == "" </span><span class="cov8" title="1">{
+                port = defaultPort
+        }</span>
+        <span class="cov8" title="1">return ":" + port</span>
+}
+
+// CalculatorHTTPServer returns an HTTP server that listens on address and
+// serves the calculate endpoint. The timeouts keep slow or stalled clients
+// from holding connections open forever.
+func CalculatorHTTPServer(address string) *http.Server <span class="cov8" title="1">{
+        return &amp;http.Server{
+                Addr:              address,
+                Handler:           api.CalculateEndpointHandler(),
+                ReadHeaderTimeout: readHeaderTimeout,
+                ReadTimeout:       readTimeout,
+                WriteTimeout:      writeTimeout,
+                IdleTimeout:       idleTimeout,
+        }
+}</span>
+
+// ServeWithGracefulShutdown serves requests on listener until ctx is canceled.
+// It then stops accepting connections and waits up to shutdownTimeout for the
+// requests in progress to finish. It returns nil after a successful shutdown.
+func ServeWithGracefulShutdown(ctx context.Context, server *http.Server, listener net.Listener, shutdownTimeout time.Duration) error <span class="cov8" title="1">{
+        // Buffered, so the goroutine can always deliver its result and exit.
+        serveResult := make(chan error, 1)
+        go func() </span><span class="cov8" title="1">{
+                serveResult &lt;- server.Serve(listener)
+        }</span>()
+
+        <span class="cov8" title="1">select </span>{
+        case err := &lt;-serveResult:<span class="cov8" title="1">
+                // The server stopped by itself, before any shutdown was requested.
+                return fmt.Errorf("serving HTTP: %w", err)</span>
+        case &lt;-ctx.Done():<span class="cov8" title="1"></span>
+        }
+
+        // ctx is already canceled, so the shutdown deadline needs a fresh context.
+        <span class="cov8" title="1">shutdownCtx, cancelShutdownDeadline := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+        defer cancelShutdownDeadline()
+
+        if err := server.Shutdown(shutdownCtx); err != nil </span><span class="cov8" title="1">{
+                // The deadline passed with requests still running: drop them. Close can
+                // only fail on listeners that Shutdown already closed.
+                _ = server.Close()
+                return fmt.Errorf("shutting down HTTP server: %w", err)
+        }</span>
+
+        // Serve returns http.ErrServerClosed once Shutdown has been called.
+        <span class="cov8" title="1">if err := &lt;-serveResult; !errors.Is(err, http.ErrServerClosed) </span><span class="cov0" title="0">{
+                return fmt.Errorf("serving HTTP: %w", err)
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">// Command backend runs the calculator HTTP server.
+package main
+
+import (
+        "context"
+        "fmt"
+        "log"
+        "net"
+        "os"
+        "os/signal"
+        "syscall"
+        "time"
+
+        "sezzle/backend/internal/server"
+)
+
+// shutdownTimeout is how long requests in progress get to finish after a
+// shutdown signal. It is longer than the server's write timeout, so a request
+// that is still within its limits is not cut off.
+const shutdownTimeout = 15 * time.Second
+
+func main() <span class="cov8" title="1">{
+        ctx, stopHandlingSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+        err := runCalculatorServer(ctx, server.ListenAddressFromEnvironment())
+        stopHandlingSignals()
+
+        if err != nil </span><span class="cov8" title="1">{
+                log.Fatalf("calculator server failed: %v", err)
+        }</span>
+}
+
+// runCalculatorServer serves the calculator API on listenAddress until ctx is
+// canceled, then shuts down gracefully.
+func runCalculatorServer(ctx context.Context, listenAddress string) error <span class="cov8" title="1">{
+        httpServer := server.CalculatorHTTPServer(listenAddress)
+
+        listener, err := net.Listen("tcp", httpServer.Addr)
+        if err != nil </span><span class="cov8" title="1">{
+                return fmt.Errorf("listening on %s: %w", httpServer.Addr, err)
+        }</span>
+        <span class="cov8" title="1">log.Printf("calculator server listening on %s", listener.Addr())
+
+        return server.ServeWithGracefulShutdown(ctx, httpServer, listener, shutdownTimeout)</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>

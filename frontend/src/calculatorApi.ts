@@ -1,17 +1,22 @@
-export type Operation = 'add' | 'subtract' | 'multiply' | 'divide'
+// Operations that take two numbers and can be chained: 10 + 5 × 2.
+export type BinaryOperation = 'add' | 'subtract' | 'multiply' | 'divide' | 'power'
+
+// percent(a, b) is b percent of a. sqrt takes a single number.
+export type Operation = BinaryOperation | 'percent' | 'sqrt'
 
 export const COULD_NOT_REACH_SERVER_MESSAGE = 'Could not reach the server'
 export const UNEXPECTED_RESPONSE_MESSAGE = 'Unexpected response from the server'
 
 type ResponseBody = { result?: unknown; error?: unknown } | null
 
-// requestCalculation asks the backend to apply the operation to the two
-// operands and returns the result. When that is not possible it throws an
-// Error whose message is meant to be shown to the user.
+// requestCalculation asks the backend to apply the operation to the operands
+// and returns the result. An operation on a single number needs no second
+// operand. When the calculation is not possible it throws an Error whose
+// message is meant to be shown to the user.
 export async function requestCalculation(
   operation: Operation,
   firstOperand: number,
-  secondOperand: number,
+  secondOperand?: number,
 ): Promise<number> {
   let response: Response
   try {

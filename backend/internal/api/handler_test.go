@@ -14,7 +14,7 @@ const (
 	missingRequiredFields  = "operation, a and b are required"
 	operationNotString     = "operation must be a string"
 	operandNotFiniteNumber = "a and b must be finite numbers"
-	unknownOperation       = "operation must be one of: add, subtract, multiply, divide"
+	unknownOperation       = "operation must be one of: add, subtract, multiply, divide, power, percent, sqrt"
 	divisionByZero         = "division by zero"
 	resultOutOfRange       = "result is out of range"
 	methodNotAllowed       = "method not allowed"

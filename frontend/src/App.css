@@ -144,11 +144,3 @@ body {
 .key-equals:hover:not(:disabled) {
   background: var(--accent-hover);
 }
-
-.key-clear {
-  grid-column: span 3;
-}
-
-.key-zero {
-  grid-column: span 2;
-}
